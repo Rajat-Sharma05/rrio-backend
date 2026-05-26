@@ -64,11 +64,28 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
     return;
   }
 
-  const {data: profile} = await supabase
+  let {data: profile} = await supabase
     .from('users')
     .select('*')
     .eq('id', data.user.id)
     .single();
+
+  // Backfill: if profile is missing (e.g. earlier registration failed mid-way),
+  // create it now from auth metadata so the user can log in.
+  if (!profile) {
+    const name = (data.user.user_metadata?.name as string) ?? email.split('@')[0];
+    const {data: inserted} = await supabase
+      .from('users')
+      .insert({
+        id: data.user.id,
+        name,
+        email,
+        about: 'Hey there! I am using ChatApp',
+      })
+      .select('*')
+      .single();
+    profile = inserted;
+  }
 
   res.json({
     token: data.session.access_token,
